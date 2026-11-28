@@ -35,10 +35,12 @@ import Svg, { Defs, Pattern, Circle, Rect } from "react-native-svg";
 import { leerQrLocalHost } from "@wybix/api";
 import { Aviso, Boton, Marca, pos as t, tipo } from "../components/ui";
 import { usePos } from "../lib/contexto";
+import { useMesero } from "../lib/mesero";
 import { Escaner } from "../components/Escaner";
 import { Guide } from "@wybix/ui";
 
-type Modo = "SUCURSAL" | "EVENTO";
+/* 0097: MESERO, la tablet del mesero (pide, manda a cocina y cobra sus mesas). */
+type Modo = "SUCURSAL" | "MESERO" | "EVENTO";
 
 /** Puntos tenues del fondo, igual que la caja de escritorio. */
 function Puntos() {
@@ -61,6 +63,7 @@ export default function Enrolar() {
   const compacto = width < 560 || fontScale > 1.3;
   const lock = useRef(false);
   const { enrolar, enrolarSucursal } = usePos();
+  const mesero = useMesero();
   const router = useRouter();
   const [modo, setModo] = useState<Modo>("SUCURSAL");
   const [codigo, setCodigo] = useState("");
@@ -70,14 +73,14 @@ export default function Enrolar() {
   const [cargando, setCargando] = useState(false);
   const [escanear, setEscanear] = useState(false);
 
-  const correr = async (fn: () => Promise<void>) => {
+  type Destino = "/entrar" | "/mesero/entrar";
+  const correr = async (fn: () => Promise<void | Destino>, destino: Destino = "/entrar") => {
     if (lock.current) return;
     lock.current = true;
     setCargando(true);
     setError(null);
     try {
-      await fn();
-      router.replace("/entrar");
+      router.replace((await fn()) || destino);
     } catch (e) {
       setError((e as Error).message || "No se pudo emparejar.");
     } finally {
@@ -86,7 +89,18 @@ export default function Enrolar() {
     }
   };
   const enviarEvento = (c = codigo) => correr(() => enrolar(c));
-  const enviarSucursal = (qr: string) => correr(() => enrolarSucursal(qr));
+  /* Un QR de Mesero leído en «Caja» no se pierde: la tablet queda de mesero. */
+  const enviarSucursal = (qr: string) => correr(async () => {
+    try { await enrolarSucursal(qr); }
+    catch (e) {
+      const x = e as { motivo?: string; mesero?: { base: string; credencial: string; nombre: string } };
+      if (x.motivo !== "ES_MESERO" || !x.mesero) throw e;
+      await mesero.usarConfig(x.mesero);
+      return "/mesero/entrar";
+    }
+  });
+  const enviarMesero = (qr: string) => correr(() => mesero.emparejar(qr), "/mesero/entrar");
+  const enviarQr = (qr: string) => (modo === "MESERO" ? enviarMesero(qr) : enviarSucursal(qr));
 
   const mascota = ancho ? 132 : 104;
   const segmento = (m: Modo, titulo: string, icono: keyof typeof Ionicons.glyphMap) => {
@@ -139,11 +153,12 @@ export default function Enrolar() {
             </View>
 
             <View accessibilityRole="radiogroup" accessibilityLabel="Dónde vende" style={s.selector}>
-              {segmento("SUCURSAL", compacto ? "Sucursal" : "Caja de la sucursal", "storefront-outline")}
+              {segmento("SUCURSAL", compacto ? "Caja" : "Caja de la sucursal", "storefront-outline")}
+              {segmento("MESERO", "Mesero", "restaurant-outline")}
               {segmento("EVENTO", "Evento", "flag-outline")}
             </View>
 
-            {modo === "SUCURSAL" ? (
+            {modo !== "EVENTO" ? (
               <View style={{ flexDirection: compacto ? "column" : "row", gap: compacto ? 14 : 20, alignItems: compacto ? "stretch" : "center" }}>
                 <View style={[s.qr, compacto ? { width: "100%", height: 96 } : { width: 150, height: 150 }]}>
                   <Ionicons name="qr-code-outline" size={compacto ? 48 : 70} color={t.wybix} />
@@ -152,7 +167,8 @@ export default function Enrolar() {
                   <Text style={tipo.subtitulo}>Escanea el QR de la computadora principal</Text>
                   <Text style={[tipo.cuerpo, { fontSize: 14, lineHeight: 22, color: t.tenue }]}>
                     En la computadora: Configuración › Dispositivos locales › Conectar dispositivo ›{" "}
-                    <Text style={{ fontFamily: "WybixSemi" }}>Caja móvil</Text>. Mismo Wi-Fi.
+                    <Text style={{ fontFamily: "WybixSemi" }}>{modo === "MESERO" ? "Mesero" : "Caja móvil"}</Text>. Mismo Wi-Fi.
+                    {modo === "MESERO" ? " Cada mesero entra con su PIN, pide, manda a cocina y cobra sus mesas." : ""}
                   </Text>
                   <View style={{ flexDirection: "row", gap: 10 }}>
                     <Boton
@@ -191,7 +207,7 @@ export default function Enrolar() {
                         testID="emparejar-sucursal"
                         titulo="Emparejar"
                         variante="secundario"
-                        onPress={() => enviarSucursal(direccion.trim())}
+                        onPress={() => enviarQr(direccion.trim())}
                         deshabilitado={cargando || !leerQrLocalHost(direccion)}
                       />
                     </View>
@@ -252,12 +268,15 @@ export default function Enrolar() {
       </ScrollView>
       <Escaner
         visible={escanear}
-        titulo={modo === "SUCURSAL" ? "Escanea el QR de la computadora principal" : "Escanea el QR de enrolamiento"}
+        titulo={modo !== "EVENTO" ? "Escanea el QR de la computadora principal" : "Escanea el QR de enrolamiento"}
         alCerrar={() => setEscanear(false)}
         alLeer={(d) => {
           setEscanear(false);
-          // Un QR de Local Host empareja como caja de sucursal aunque se haya elegido evento.
-          if (leerQrLocalHost(d)) { setModo("SUCURSAL"); void enviarSucursal(d); return; }
+          // Un QR de Local Host empareja como caja (o como mesero, si se eligió) aunque se haya elegido evento.
+          if (leerQrLocalHost(d)) {
+            if (modo === "MESERO") { void enviarMesero(d); return; }
+            setModo("SUCURSAL"); void enviarSucursal(d); return;
+          }
           const c = (d.match(/[A-Z0-9]{4}-?[A-Z0-9]{4}-?[A-Z0-9]{4}/i)?.[0] ?? d).toUpperCase();
           setModo("EVENTO");
           setCodigo(c);

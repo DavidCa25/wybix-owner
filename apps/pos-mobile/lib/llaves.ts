@@ -44,6 +44,21 @@ export const credencial = {
 };
 
 /**
+ * 0097 · Tablet de MESERO: la dirección de la computadora principal y la
+ * credencial de esta tablet para la función Mesero. No tiene base local:
+ * todo va en línea contra el Local Host.
+ */
+export interface ConfigMeseroGuardada { base: string; credencial: string; nombre: string }
+export const configMesero = {
+  async leer(): Promise<ConfigMeseroGuardada | null> {
+    const v = await SecureStore.getItemAsync('wx_mesero', OPC);
+    try { return v ? JSON.parse(v) as ConfigMeseroGuardada : null; } catch { return null; }
+  },
+  guardar: (c: ConfigMeseroGuardada) => SecureStore.setItemAsync('wx_mesero', JSON.stringify(c), OPC),
+  olvidar: () => SecureStore.deleteItemAsync('wx_mesero', OPC),
+};
+
+/**
  * Desvincular: la tablet olvida su credencial y su identidad. Al enrolarse en
  * otro negocio nace como un equipo nuevo. La llave de la base se conserva:
  * el archivo ya quedó vacío y se sigue abriendo con ella.
