@@ -9,6 +9,7 @@ import { useFonts } from "expo-font";
 import { MotionProvider } from "../components/ui";
 import { View, ActivityIndicator } from "react-native";
 import { PosProvider } from "../lib/contexto";
+import { MeseroProvider } from "../lib/mesero";
 import PwaInstallHint from '../components/PwaInstallHint';
 
 export default function Raiz() {
@@ -31,6 +32,7 @@ export default function Raiz() {
     <SafeAreaProvider>
       <MotionProvider>
         <PosProvider>
+        <MeseroProvider>
           <StatusBar style="light" />
           <Stack
             screenOptions={{
@@ -39,6 +41,7 @@ export default function Raiz() {
             }}
           />
           <PwaInstallHint />
+        </MeseroProvider>
         </PosProvider>
       </MotionProvider>
     </SafeAreaProvider>

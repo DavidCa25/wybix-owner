@@ -46,12 +46,21 @@ export async function emparejarLocalHost(qr: string, o: { fetch?: typeof fetch; 
   const reloj = setTimeout(() => ctrl.abort(), o.timeoutMs ?? 10_000);
   let res: Response;
   try {
-    res = await f(`${p.base}/api/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: p.token }), signal: ctrl.signal });
+    /* `nativo`: la app recibe su credencial aunque el QR sea de otra función
+       (0097: de Mesero), y así un QR no se pierde por elegir la pestaña equivocada. */
+    res = await f(`${p.base}/api/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: p.token, nativo: true }), signal: ctrl.signal });
   } catch {
     throw new ErrorLocalHost('No se alcanza la computadora principal. Revisa que la tablet esté en la misma red Wi-Fi del local.', 0);
   } finally { clearTimeout(reloj); }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ErrorLocalHost(data?.error ?? `HTTP ${res.status}`, res.status, data?.motivo ?? null);
+  /* 0097: el QR era de Mesero. Ya quedó canjeado: se entrega como tablet de
+     mesero (la pantalla la guarda así) en vez de gastar el código. */
+  if (data?.dispositivo?.superficie === 'WAITER' && data?.credencial) {
+    throw Object.assign(new ErrorLocalHost('Ese QR es de Mesero: esta tablet queda como tablet de mesero.', 409, 'ES_MESERO'), {
+      mesero: { base: p.base, credencial: String(data.credencial), nombre: String(data.dispositivo.nombre ?? '') },
+    });
+  }
   if (data?.dispositivo?.superficie !== 'CAJA_MOVIL' || !data?.credencial) {
     throw new ErrorLocalHost('Ese QR es de otra función. En la computadora elige «Caja móvil» al agregar el dispositivo.', 409, 'FUNCION');
   }

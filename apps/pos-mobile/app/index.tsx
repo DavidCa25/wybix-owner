@@ -2,10 +2,14 @@ import { Redirect } from "expo-router";
 import { View, Text, ActivityIndicator } from "react-native";
 import { Aviso, Boton, pos as t, tipo } from "../components/ui";
 import { usePos } from "../lib/contexto";
+import { useMesero } from "../lib/mesero";
 
 export default function Inicio() {
   const { fase, error, persona, recargar } = usePos();
-  if (fase === "cargando") {
+  const mesero = useMesero();
+  /* 0097: una tablet emparejada como Mesero no usa la caja: va a su salón. */
+  if (!mesero.cargando && mesero.config) return <Redirect href={mesero.sesion ? "/mesero/mesas" : "/mesero/entrar"} />;
+  if (fase === "cargando" || mesero.cargando) {
     return (
       <View
         style={{
